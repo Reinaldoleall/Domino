@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dominó Multiplayer com Firebase</title>
+    <style>
+        /* CSS Básico para o Jogo */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e4d2b;
+            color: #fff;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 1200px;
+            width: 100%;
+        }
+
+        #setup-area, #game-area {
+            background-color: #2a6a3b;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            margin-bottom: 20px;
+        }
+
+        h1, h2 {
+            text-align: center;
+            color: #ffde7a;
+        }
+
+        input, button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 5px;
+            margin: 5px;
+            font-size: 16px;
+        }
+
+        input {
+            background-color: #f0f0f0;
+        }
+
+        button {
+            background-color: #ffde7a;
+            color: #1e4d2b;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+
+        button:hover {
+            background-color: #f0c34e;
+        }
+
+        button:disabled {
+            background-color: #999;
+            cursor: not-allowed;
+        }
+
+        #game-info {
+            text-align: center;
+            margin-bottom: 20px;
+            font-size: 1.2em;
+            min-height: 30px;
+        }
+        
+        #board {
+            background-color: #1a4025;
+            border: 3px solid #ffde7a;
+            border-radius: 10px;
+            padding: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            min-height: 120px;
+            margin-bottom: 20px;
+        }
+
+        .player-hand-area, .opponents-area {
+            margin-top: 20px;
+        }
+
+        .hand {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .domino {
+            width: 50px;
+            height: 100px;
+            background-color: #fff;
+            border: 2px solid #333;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-around;
+            align-items: center;
+            color: #333;
+            font-size: 24px;
+            font-weight: bold;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        
+        .domino.horizontal {
+            width: 100px;
+            height: 50px;
+            flex-direction: row;
+        }
+
+        .domino-half {
+            width: 100%;
+            height: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-top: 1px solid #ccc;
+        }
+        
+        .horizontal .domino-half {
+            width: 50%;
+            height: 100%;
+            border-top: none;
+            border-left: 1px solid #ccc;
+        }
+
+        .domino-half:first-child { border: none; }
+
+
+        .player-hand .domino {
+            cursor: pointer;
+        }
+
+        .player-hand .domino.playable {
+            border-color: #ffde7a;
+            box-shadow: 0 0 15px #ffde7a;
+        }
+
+        .player-hand .domino:hover {
+            transform: translateY(-10px);
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Dominó Multiplayer com Firebase</h1>
+
+        <div id="setup-area">
+            <h2>Entrar em um Jogo</h2>
+            <input type="text" id="nickname" placeholder="Seu apelido">
+            <input type="text" id="game-id-input" placeholder="ID da Sala">
+            <button id="create-game-btn">Criar Nova Sala</button>
+            <button id="join-game-btn">Entrar na Sala</button>
+            <p>Para jogar, crie uma sala e compartilhe o ID com seus amigos, ou insira o ID de uma sala existente.</p>
+        </div>
+
+        <div id="game-area" style="display: none;">
+            <h2 id="game-id-display"></h2>
+            <div id="game-info">Aguardando jogadores...</div>
+            
+            <div id="board"></div>
+
+            <div class="opponents-area">
+                <h3>Oponentes:</h3>
+                <div id="opponents"></div>
+            </div>
+
+            <div class="player-hand-area">
+                <h3>Sua Mão:</h3>
+                <div id="player-hand" class="hand"></div>
+                <div style="text-align: center; margin-top: 20px;">
+                    <button id="pass-turn-btn" disabled>Passar a Vez</button>
+                    <button id="new-game-btn" style="display:none; background-color: #d9534f;">Jogar Novamente</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+    <script>
+        // ***************************************************************
+        // COLE AQUI O OBJETO DE CONFIGURAÇÃO DO SEU FIREBASE
+        // ***************************************************************
+        const firebaseConfig = {
+          apiKey: "AIzaSyC_3r8eyU0CeveN6XsrvXTY-E7xaK4akQ8",
+          authDomain: "gamestore-ebb55.firebaseapp.com",
+          databaseURL: "https://gamestore-ebb55-default-rtdb.firebaseio.com",
+          projectId: "gamestore-ebb55",
+          storageBucket: "gamestore-ebb55.firebasestorage.app",
+          messagingSenderId: "212451211586",
+          appId: "1:212451211586:web:2a6aa0339353eceed770db",
+          measurementId: "G-5032MZF474"
+        };
+
+        // Inicializar Firebase
+        if (!firebase.apps.length) {
+            firebase.initializeApp(firebaseConfig);
+        }
+        const database = firebase.database();
+
+        // Variáveis globais do jogador e do jogo
+        let myPlayerId = null;
+        let currentGameId = null;
+        let gameRef = null;
+        let localGameState = {};
+
+        // Elementos da DOM
+        const setupArea = document.getElementById('setup-area');
+        const gameArea = document.getElementById('game-area');
+        const nicknameInput = document.getElementById('nickname');
+        const gameIdInput = document.getElementById('game-id-input');
+        const createGameBtn = document.getElementById('create-game-btn');
+        const joinGameBtn = document.getElementById('join-game-btn');
+        const gameIdDisplay = document.getElementById('game-id-display');
+        const gameInfo = document.getElementById('game-info');
+        const boardDiv = document.getElementById('board');
+        const playerHandDiv = document.getElementById('player-hand');
+        const opponentsDiv = document.getElementById('opponents');
+        const passTurnBtn = document.getElementById('pass-turn-btn');
+        const newGameBtn = document.getElementById('new-game-btn');
+
+
+        // --- LÓGICA DE SETUP E CONEXÃO ---
+
+        createGameBtn.addEventListener('click', createGame);
+        joinGameBtn.addEventListener('click', joinGame);
+        
+        async function createGame() {
+            const nick = nicknameInput.value.trim();
+            if (!nick) {
+                alert("Por favor, insira um apelido.");
+                return;
+            }
+
+            const gameId = Math.random().toString(36).substr(2, 5).toUpperCase();
+            currentGameId = gameId;
+            myPlayerId = `player1`;
+
+            gameRef = database.ref(`games/${gameId}`);
+            
+            const initialGameState = {
+                gameId: gameId,
+                status: 'waiting', // waiting, playing, finished
+                players: {
+                    [myPlayerId]: { nickname: nick, hand: [], isHost: true }
+                },
+                board: [],
+                boardEnds: { left: null, right: null },
+                currentPlayerIndex: 0,
+                turnOrder: [],
+                passes: 0,
+                winner: null,
+            };
+            
+            await gameRef.set(initialGameState);
+            enterGame(gameId, myPlayerId);
+        }
+
+        async function joinGame() {
+            const nick = nicknameInput.value.trim();
+            const gameId = gameIdInput.value.trim().toUpperCase();
+
+            if (!nick || !gameId) {
+                alert("Por favor, insira seu apelido e o ID da sala.");
+                return;
+            }
+
+            const gameSnapshot = await database.ref(`games/${gameId}`).get();
+            if (!gameSnapshot.exists()) {
+                alert("Sala não encontrada!");
+                return;
+            }
+
+            const gameState = gameSnapshot.val();
+            const playerCount = Object.keys(gameState.players).length;
+
+            if (playerCount >= 4) {
+                alert("Esta sala está cheia!");
+                return;
+            }
+             if (gameState.status === 'playing') {
+                alert("Este jogo já começou!");
+                return;
+            }
+
+            myPlayerId = `player${playerCount + 1}`;
+            currentGameId = gameId;
+            
+            await database.ref(`games/${gameId}/players/${myPlayerId}`).set({ nickname: nick, hand: [] });
+            
+            // Se for o segundo jogador, pode iniciar
+            if (playerCount + 1 >= 2) {
+                await database.ref(`games/${gameId}/players/player1/canStart`).set(true);
+            }
+
+            enterGame(gameId, myPlayerId);
+        }
+        
+        function enterGame(gameId, playerId) {
+            setupArea.style.display = 'none';
+            gameArea.style.display = 'block';
+            gameIdDisplay.textContent = `Sala: ${gameId}`;
+            gameRef = database.ref(`games/${gameId}`);
+
+            // Listener para atualizações em tempo real
+            gameRef.on('value', (snapshot) => {
+                if (snapshot.exists()) {
+                    const gameState = snapshot.val();
+                    localGameState = gameState; // Atualiza o estado local
+                    renderGame(gameState);
+                } else {
+                    alert("O anfitrião encerrou o jogo.");
+                    window.location.reload();
+                }
+            });
+        }
+        
+        // --- LÓGICA DE RENDERIZAÇÃO ---
+
+        function renderGame(gameState) {
+            renderOpponents(gameState);
+            renderHand(gameState);
+            renderBoard(gameState);
+            updateGameInfo(gameState);
+            updateButtons(gameState);
+        }
+
+        function renderOpponents(gameState) {
+            opponentsDiv.innerHTML = '';
+            Object.keys(gameState.players).forEach(playerId => {
+                if (playerId !== myPlayerId) {
+                    const player = gameState.players[playerId];
+                    const opponentText = `${player.nickname}: ${player.hand.length} peças`;
+                    const p = document.createElement('p');
+                    p.textContent = opponentText;
+                    opponentsDiv.appendChild(p);
+                }
+            });
+        }
+
+        function renderHand(gameState) {
+            playerHandDiv.innerHTML = '';
+            const myHand = gameState.players[myPlayerId]?.hand || [];
+            const isMyTurn = gameState.turnOrder[gameState.currentPlayerIndex] === myPlayerId;
+            const { left, right } = gameState.boardEnds;
+
+            myHand.forEach(piece => {
+                const pieceDiv = createDominoElement(piece);
+                
+                let isPlayable = false;
+                if (isMyTurn && gameState.status === 'playing') {
+                     if (gameState.board.length === 0) {
+                        isPlayable = true;
+                     } else {
+                        isPlayable = piece.includes(left) || piece.includes(right);
+                     }
+                }
+                
+                if (isPlayable) {
+                    pieceDiv.classList.add('playable');
+                    pieceDiv.onclick = () => tryPlayPiece(piece);
+                }
+
+                playerHandDiv.appendChild(pieceDiv);
+            });
+        }
+        
+        function renderBoard(gameState) {
+            boardDiv.innerHTML = '';
+            gameState.board.forEach(pieceData => {
+                const pieceDiv = createDominoElement(pieceData.piece);
+                if (pieceData.isDouble) {
+                    pieceDiv.classList.add('vertical'); // Doubles ficam em pé
+                } else {
+                    pieceDiv.classList.add('horizontal'); // Outras deitadas
+                }
+                boardDiv.appendChild(pieceDiv);
+            });
+        }
+
+        function updateGameInfo(gameState) {
+            if (gameState.status === 'finished') {
+                const winnerNick = gameState.players[gameState.winner]?.nickname || 'Ninguém';
+                gameInfo.innerHTML = `<strong>Fim de jogo! Vencedor: ${winnerNick}</strong>`;
+                newGameBtn.style.display = 'inline-block';
+            } else if (gameState.status === 'playing') {
+                const currentPlayerId = gameState.turnOrder[gameState.currentPlayerIndex];
+                const currentPlayerNick = gameState.players[currentPlayerId].nickname;
+                if (currentPlayerId === myPlayerId) {
+                    gameInfo.innerHTML = "<strong>É a sua vez!</strong>";
+                } else {
+                    gameInfo.innerHTML = `Vez de: ${currentPlayerNick}`;
+                }
+            } else { // waiting
+                gameInfo.innerHTML = 'Aguardando jogadores... O anfitrião pode iniciar o jogo quando houver 2-4 jogadores.';
+            }
+        }
+        
+         function updateButtons(gameState) {
+            const player = gameState.players[myPlayerId];
+            const isMyTurn = gameState.turnOrder[gameState.currentPlayerIndex] === myPlayerId;
+            const playerCount = Object.keys(gameState.players).length;
+
+            if(player?.isHost && gameState.status === 'waiting' && playerCount >= 2) {
+                // Se sou o host, e o jogo está esperando, mostro o botão de iniciar
+                if (!document.getElementById('start-game-btn')) {
+                    const startBtn = document.createElement('button');
+                    startBtn.id = 'start-game-btn';
+                    startBtn.textContent = 'Iniciar Jogo';
+                    startBtn.onclick = startGame;
+                    gameInfo.appendChild(startBtn);
+                }
+            } else {
+                 const startBtn = document.getElementById('start-game-btn');
+                 if(startBtn) startBtn.remove();
+            }
+
+            passTurnBtn.disabled = !isMyTurn || gameState.status !== 'playing' || canIPlay(gameState);
+            newGameBtn.style.display = (gameState.status === 'finished' && player?.isHost) ? 'inline-block' : 'none';
+        }
+
+        function createDominoElement(piece) {
+            const [val1, val2] = piece;
+            const div = document.createElement('div');
+            div.className = 'domino';
+            div.innerHTML = `<div class="domino-half">${val1}</div><div class="domino-half">${val2}</div>`;
+            return div;
+        }
+        
+        // --- LÓGICA DO JOGO ---
+        
+        function startGame() {
+            const playersIds = Object.keys(localGameState.players);
+            if (playersIds.length < 2) {
+                alert("Precisa de pelo menos 2 jogadores para começar.");
+                return;
+            }
+
+            // 1. Criar e embaralhar as peças
+            let dominoSet = [];
+            for (let i = 0; i <= 6; i++) {
+                for (let j = i; j <= 6; j++) {
+                    dominoSet.push([i, j]);
+                }
+            }
+            dominoSet.sort(() => Math.random() - 0.5);
+
+            // 2. Distribuir peças
+            const newPlayersState = { ...localGameState.players };
+            playersIds.forEach(pid => {
+                 newPlayersState[pid].hand = dominoSet.splice(0, 7);
+            });
+            
+            // 3. Determinar quem começa (maior carroça)
+            let startingPlayerIndex = 0;
+            let highestDouble = -1;
+
+            playersIds.forEach((pid, index) => {
+                newPlayersState[pid].hand.forEach(piece => {
+                    if (piece[0] === piece[1] && piece[0] > highestDouble) {
+                        highestDouble = piece[0];
+                        startingPlayerIndex = index;
+                    }
+                });
+            });
+
+            const updates = {
+                status: 'playing',
+                players: newPlayersState,
+                board: [],
+                boardEnds: { left: null, right: null },
+                currentPlayerIndex: startingPlayerIndex,
+                turnOrder: playersIds,
+                passes: 0,
+                winner: null,
+            };
+            
+            gameRef.update(updates);
+        }
+
+        function tryPlayPiece(piece) {
+            if (localGameState.turnOrder[localGameState.currentPlayerIndex] !== myPlayerId) {
+                return; // Não é minha vez
+            }
+
+            const { board, boardEnds } = localGameState;
+            const [val1, val2] = piece;
+
+            if (board.length === 0) {
+                // Primeira jogada
+                const newBoard = [{ piece, isDouble: val1 === val2 }];
+                const newBoardEnds = { left: val1, right: val2 };
+                updateFirebaseAfterMove(piece, newBoard, newBoardEnds);
+            } else {
+                // Jogadas subsequentes
+                let newBoard = [...board];
+                let newBoardEnds = { ...boardEnds };
+                let placed = false;
+
+                if (val1 === boardEnds.right) {
+                    newBoard.push({ piece: [val1, val2], isDouble: val1 === val2 });
+                    newBoardEnds.right = val2;
+                    placed = true;
+                } else if (val2 === boardEnds.right) {
+                    newBoard.push({ piece: [val2, val1], isDouble: val1 === val2 });
+                    newBoardEnds.right = val1;
+                    placed = true;
+                } else if (val1 === boardEnds.left) {
+                    newBoard.unshift({ piece: [val2, val1], isDouble: val1 === val2 });
+                    newBoardEnds.left = val2;
+                    placed = true;
+                } else if (val2 === boardEnds.left) {
+                    newBoard.unshift({ piece: [val1, val2], isDouble: val1 === val2 });
+                    newBoardEnds.left = val1;
+                    placed = true;
+                }
+
+                if (placed) {
+                    updateFirebaseAfterMove(piece, newBoard, newBoardEnds);
+                } else {
+                    alert("Jogada inválida!");
+                }
+            }
+        }
+        
+        function updateFirebaseAfterMove(playedPiece, newBoard, newBoardEnds) {
+            const updates = {};
+            
+            // Remove a peça da mão
+            const myCurrentHand = localGameState.players[myPlayerId].hand;
+            updates[`/players/${myPlayerId}/hand`] = myCurrentHand.filter(p => !(p[0] === playedPiece[0] && p[1] === playedPiece[1]));
+            
+            // Atualiza o tabuleiro
+            updates['/board'] = newBoard;
+            updates['/boardEnds'] = newBoardEnds;
+            
+            // Passa o turno
+            updates['/currentPlayerIndex'] = (localGameState.currentPlayerIndex + 1) % localGameState.turnOrder.length;
+            
+            // Reseta as passagens
+            updates['/passes'] = 0;
+
+            // Checa vitória
+            if (updates[`/players/${myPlayerId}/hand`].length === 0) {
+                 updates['/status'] = 'finished';
+                 updates['/winner'] = myPlayerId;
+            }
+
+            gameRef.update(updates);
+        }
+        
+        passTurnBtn.addEventListener('click', () => {
+             if (canIPlay(localGameState)) {
+                alert("Você tem uma peça jogável!");
+                return;
+             }
+             
+             const newPasses = localGameState.passes + 1;
+             const updates = {
+                currentPlayerIndex: (localGameState.currentPlayerIndex + 1) % localGameState.turnOrder.length,
+                passes: newPasses,
+             };
+             
+             // Jogo travado
+             if (newPasses >= localGameState.turnOrder.length) {
+                updates['status'] = 'finished';
+                
+                // Lógica de desempate: quem tem menos pontos ganha
+                let minPoints = 1000;
+                let winnerId = null;
+                localGameState.turnOrder.forEach(pid => {
+                    const player = localGameState.players[pid];
+                    const points = player.hand.reduce((sum, piece) => sum + piece[0] + piece[1], 0);
+                    if (points < minPoints) {
+                        minPoints = points;
+                        winnerId = pid;
+                    }
+                });
+                updates['winner'] = winnerId;
+             }
+
+             gameRef.update(updates);
+        });
+        
+        newGameBtn.addEventListener('click', () => {
+             if(localGameState.players[myPlayerId]?.isHost) {
+                startGame(); // O anfitrião pode reiniciar o jogo
+             }
+        });
+
+        function canIPlay(gameState) {
+             const myHand = gameState.players[myPlayerId]?.hand || [];
+             if (myHand.length === 0) return false;
+             if (gameState.board.length === 0) return true;
+             
+             const { left, right } = gameState.boardEnds;
+             return myHand.some(piece => piece.includes(left) || piece.includes(right));
+        }
+
+    </script>
+</body>
+</html>
